@@ -975,3 +975,18 @@ a.btn {
         border-color: var(--bg-border);
     }
 }
+
+/* Saved article cards: date and source below the short summary */
+.card-body .card-meta {
+    margin-top: 10px;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+
+.card-body .card-meta a {
+    color: var(--text-secondary);
+}
+
+.card-body .card-meta a:hover {
+    color: #a5b4fc;
+}

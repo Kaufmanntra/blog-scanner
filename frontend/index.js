@@ -471,7 +471,9 @@ document.addEventListener("DOMContentLoaded", () => {
                 body: JSON.stringify({
                     title: article.title,
                     url: article.url,
-                    summary: article.summary
+                    summary: article.summary,
+                    short_summary: article.short_summary,
+                    blog_name: article.blog_name
                 })
             });
             const data = await res.json();
@@ -616,6 +618,24 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // Articles saved before the blog name was stored: guess from the URL.
+    function legacyBlogLabel(url) {
+        url = url || "";
+        if (url.includes("blog.google")) return "Google Research";
+        if (url.includes("research.facebook") || url.includes("metacareers")) return "Meta";
+        if (url.includes("netflixtechblog")) return "Netflix Tech";
+        if (url.includes("aws.amazon")) return "AWS ML";
+        return "Curated";
+    }
+
+    function hostnameOf(url) {
+        try {
+            return new URL(url).hostname.replace(/^www\./, "");
+        } catch {
+            return url;
+        }
+    }
+
     function renderSavedArticles(articles) {
         articles.forEach((art, index) => {
             const card = document.createElement("article");
@@ -625,16 +645,9 @@ document.addEventListener("DOMContentLoaded", () => {
             // Header
             const header = document.createElement("div");
             header.className = "card-header";
-            // Check if URL belongs to a blog to extract blog label, or fallback to "CURATED"
-            let label = "CURATED";
-            if (art.url.includes("blog.google")) label = "Google Research";
-            else if (art.url.includes("research.facebook")) label = "Meta Research";
-            else if (art.url.includes("netflixtechblog")) label = "Netflix Tech";
-            else if (art.url.includes("aws.amazon")) label = "AWS ML";
-
             const blogTag = document.createElement("span");
             blogTag.className = "blog-tag";
-            blogTag.textContent = label;
+            blogTag.textContent = art.blog_name || legacyBlogLabel(art.url);
             header.appendChild(blogTag);
 
             // Title
@@ -643,19 +656,24 @@ document.addEventListener("DOMContentLoaded", () => {
                 createLink(`/knowledge_base/${encodeURIComponent(art.filename)}`, art.title, { external: true })
             );
 
-            // Body
+            // Body: short summary like in the scanner, then date and source
             const body = document.createElement("div");
             body.className = "card-body";
-            const bodyP = document.createElement("p");
-            const dateStrong = document.createElement("strong");
-            dateStrong.textContent = "Date Summarized:";
-            bodyP.append(dateStrong, ` ${art.date || "Unknown"}`);
-            bodyP.appendChild(document.createElement("br"));
-            const urlStrong = document.createElement("strong");
-            urlStrong.textContent = "Source URL:";
-            bodyP.append(urlStrong, " ");
-            bodyP.appendChild(createLink(art.url, art.url || "N/A", { external: true }));
-            body.appendChild(bodyP);
+            if (art.short_summary) {
+                const summaryP = document.createElement("p");
+                summaryP.textContent = art.short_summary;
+                body.appendChild(summaryP);
+            }
+
+            const meta = document.createElement("p");
+            meta.className = "card-meta";
+            const date = (art.date || "").split(" ")[0];
+            meta.append(`Saved ${date || "unknown date"}`);
+            if (art.url) {
+                meta.append(" · ");
+                meta.appendChild(createLink(art.url, hostnameOf(art.url), { external: true }));
+            }
+            body.appendChild(meta);
 
             // Footer
             const footer = document.createElement("div");

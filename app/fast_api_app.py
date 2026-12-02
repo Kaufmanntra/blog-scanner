@@ -38,6 +38,8 @@ from app.tools import (
     _slugify,
     discover_feed,
     ensure_config,
+    read_blog_name,
+    read_short_summary,
     save_to_repository,
     scrape_blog_feeds,
     search_similar_articles,
@@ -294,7 +296,13 @@ def include_article(payload: dict) -> dict:
 
     # Save to knowledge repository
     save_result = save_to_repository(
-        title, url, extensive_summary, similar_articles, None
+        title,
+        url,
+        extensive_summary,
+        similar_articles,
+        None,
+        short_summary=payload.get("short_summary", ""),
+        blog_name=payload.get("blog_name", ""),
     )
 
     return {
@@ -434,7 +442,7 @@ def query_knowledge_base(payload: dict) -> dict:
 
 
 def _parse_article_metadata(filepath: str, filename: str) -> dict:
-    """Helper to parse title, original URL, and summary date from markdown."""
+    """Helper to parse title, URL, date, blog and short summary from markdown."""
     try:
         with open(filepath) as f:
             content = f.read()
@@ -461,10 +469,24 @@ def _parse_article_metadata(filepath: str, filename: str) -> dict:
         if date_match:
             date = date_match.group(1).strip()
 
-        return {"title": title, "filename": filename, "url": url, "date": date}
+        return {
+            "title": title,
+            "filename": filename,
+            "url": url,
+            "date": date,
+            "blog_name": read_blog_name(content),
+            "short_summary": read_short_summary(content),
+        }
     except Exception as e:
         print(f"Error parsing metadata for {filename}: {e}")
-        return {"title": filename, "filename": filename, "url": "", "date": ""}
+        return {
+            "title": filename,
+            "filename": filename,
+            "url": "",
+            "date": "",
+            "blog_name": "",
+            "short_summary": "",
+        }
 
 
 @app.get("/api/articles")

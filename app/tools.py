@@ -536,12 +536,90 @@ def search_similar_articles(
     return {"similar_articles": filtered_matches}
 
 
+MAX_SHORT_SUMMARY_LENGTH = 1000
+MAX_BLOG_NAME_LENGTH = 100
+FALLBACK_SUMMARY_LENGTH = 320
+
+# Metadata written by save_to_repository and read back for the dashboard.
+BLOG_NAME_RE = re.compile(r"^\*\*Blog\*\*: (.+?)\s*$", re.MULTILINE)
+_SHORT_SUMMARY_RE = re.compile(
+    r"^## Short Summary\n+(.+?)(?=\n## |\Z)", re.MULTILINE | re.DOTALL
+)
+_EXTENSIVE_SUMMARY_RE = re.compile(
+    r"^## Extensive Summary\n+(.+?)(?=\n## Similar Articles|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
+# Sentence end, optionally followed by a closing (typographic) quote.
+_SENTENCE_END_RE = re.compile(r"[.!?][\"\u201d\u2019']?(?=\s)")
+
+
+def _single_line(text: str, limit: int) -> str:
+    """Collapse whitespace so untrusted text can't inject markdown headings."""
+    return " ".join(str(text or "").split())[:limit]
+
+
+def _strip_markdown(text: str) -> str:
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)  # links -> text
+    text = re.sub(r"[*_`]+", "", text)  # emphasis, code
+    return " ".join(text.split())
+
+
+def _excerpt_from_extensive_summary(content: str) -> str:
+    """First sentences of the extensive summary, for articles saved before the
+    short summary was stored. Prefers the 'Executive Summary' section."""
+    match = _EXTENSIVE_SUMMARY_RE.search(content)
+    if not match:
+        return ""
+    body = match.group(1)
+    exec_match = re.search(
+        r"^#+ *Executive Summary *\n(.*)", body, re.MULTILINE | re.DOTALL | re.I
+    )
+    if exec_match:
+        body = exec_match.group(1)
+
+    # First paragraphs that are prose (no headings, rules, lists or tables).
+    paragraphs = []
+    for block in re.split(r"\n\s*\n", body):
+        block = block.strip()
+        if not block or block[0] in "#->|" or block.startswith("---"):
+            if paragraphs:
+                break
+            continue
+        paragraphs.append(_strip_markdown(block))
+    text = " ".join(paragraphs)
+    if len(text) <= FALLBACK_SUMMARY_LENGTH:
+        return text
+
+    # Cut at the last sentence end (incl. a closing quote) if one is far
+    # enough in, otherwise at a word boundary.
+    cut = text[: FALLBACK_SUMMARY_LENGTH + 1]
+    ends = [m.end() for m in _SENTENCE_END_RE.finditer(cut)]
+    if ends and ends[-1] > FALLBACK_SUMMARY_LENGTH // 2:
+        return cut[: ends[-1]]
+    return cut[:FALLBACK_SUMMARY_LENGTH].rsplit(" ", 1)[0] + " …"
+
+
+def read_short_summary(content: str) -> str:
+    """Stored short summary of a saved article, or an excerpt as fallback."""
+    match = _SHORT_SUMMARY_RE.search(content)
+    if match:
+        return " ".join(match.group(1).split())
+    return _excerpt_from_extensive_summary(content)
+
+
+def read_blog_name(content: str) -> str:
+    match = BLOG_NAME_RE.search(content)
+    return match.group(1).strip() if match else ""
+
+
 def save_to_repository(
     title: str,
     url: str,
     extensive_summary: str,
     similar_articles: list,
     tool_context: ToolContext,
+    short_summary: str = "",
+    blog_name: str = "",
 ) -> dict:
     """Saves the extensive summary to a markdown file in the knowledge base.
 
@@ -550,10 +628,14 @@ def save_to_repository(
         url: The source URL of the article.
         extensive_summary: The generated extensive markdown summary.
         similar_articles: List of similar articles with 'title' and 'file_path'.
+        short_summary: The 2-3 sentence summary shown to the user (optional).
+        blog_name: Name of the blog the article comes from (optional).
 
     Returns:
         dict: A dict containing the 'status' and the saved 'file_path'.
     """
+    short_summary = _single_line(short_summary, MAX_SHORT_SUMMARY_LENGTH)
+    blog_name = _single_line(blog_name, MAX_BLOG_NAME_LENGTH)
     config_path = CONFIG_PATH
     kb_dir = KNOWLEDGE_BASE_DIR
     if os.path.exists(config_path):
@@ -570,7 +652,12 @@ def save_to_repository(
 
     markdown_content = f"# {title}\n\n"
     markdown_content += f"**Source URL**: [Link]({url})  \n"
-    markdown_content += f"**Date Summarized**: {date_str}  \n\n"
+    markdown_content += f"**Date Summarized**: {date_str}  \n"
+    if blog_name:
+        markdown_content += f"**Blog**: {blog_name}  \n"
+    markdown_content += "\n"
+    if short_summary:
+        markdown_content += f"## Short Summary\n\n{short_summary}\n\n"
     markdown_content += f"## Extensive Summary\n\n{extensive_summary}\n\n"
 
     markdown_content += "## Similar Articles\n\n"

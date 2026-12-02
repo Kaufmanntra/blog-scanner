@@ -45,7 +45,7 @@ You must follow this sequence exactly:
    a. Display a short summary of the article to the user (under 3 sentences).
    b. Ask the user if they want to save this article to the repository by calling the `request_input` tool with a message like: "Do you want to save '<Title>' to the repository? (yes/no)".
    c. Wait for the user's response:
-      - If the user says "yes" (or approves), generate a detailed, extensive markdown summary of the article. Then, call `search_similar_articles` using the title and feed summary to find related articles already stored in the repository. Finally, call `save_to_repository` with the title, url, extensive summary, and similar articles list. Inform the user that the article was successfully saved.
+      - If the user says "yes" (or approves), generate a detailed, extensive markdown summary of the article. Then, call `search_similar_articles` using the title and feed summary to find related articles already stored in the repository. Finally, call `save_to_repository` with the title, url, extensive summary, similar articles list, the short summary you showed the user (`short_summary`), and the article's `blog_name`. Inform the user that the article was successfully saved.
       - If the user says "no" (or rejects), inform the user that the article was skipped.
 4. Once all articles are processed, summarize the session and finish.
 """,

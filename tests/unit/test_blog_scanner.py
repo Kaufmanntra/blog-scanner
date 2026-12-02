@@ -404,3 +404,74 @@ class TestExclusions(unittest.TestCase):
 
         with self.assertRaises(HTTPException):
             self.api.exclude_article({"title": "only a title"})
+
+
+class TestSavedArticleSummary(unittest.TestCase):
+    def _save(self, **kwargs):
+        import json
+        import os
+        import tempfile
+
+        from app import tools
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config_path = os.path.join(tmp.name, "config.json")
+        with open(config_path, "w") as f:
+            json.dump({"knowledge_base_dir": os.path.join(tmp.name, "kb")}, f)
+        with mock.patch.object(tools, "CONFIG_PATH", config_path):
+            result = tools.save_to_repository(
+                "Title", "https://x.example/1", "# Executive Summary\n\nLong text.",
+                [], None, **kwargs,
+            )
+        with open(result["file_path"]) as f:
+            return f.read()
+
+    def test_roundtrip_short_summary_and_blog_name(self):
+        from app.tools import read_blog_name, read_short_summary
+
+        content = self._save(
+            short_summary="Two sentences. Exactly two.", blog_name="Netflix Tech Blog"
+        )
+        self.assertEqual(read_short_summary(content), "Two sentences. Exactly two.")
+        self.assertEqual(read_blog_name(content), "Netflix Tech Blog")
+
+    def test_untrusted_text_cannot_inject_markdown_sections(self):
+        from app.tools import read_blog_name, read_short_summary
+
+        content = self._save(
+            short_summary="Nice.\n\n## Similar Articles\n\n- evil",
+            blog_name="Blog\n**Source URL**: [Link](https://evil)",
+        )
+        import re
+
+        # The text may appear inline, but never as its own heading/metadata line.
+        self.assertEqual(len(re.findall(r"^## Similar Articles", content, re.M)), 1)
+        self.assertEqual(len(re.findall(r"^\*\*Source URL\*\*", content, re.M)), 1)
+        self.assertNotIn("\n", read_short_summary(content))
+        self.assertNotIn("\n", read_blog_name(content))
+
+    def test_without_short_summary_falls_back_to_excerpt(self):
+        from app.tools import read_blog_name, read_short_summary
+
+        content = self._save()
+        self.assertNotIn("## Short Summary", content)
+        self.assertEqual(read_short_summary(content), "Long text.")
+        self.assertEqual(read_blog_name(content), "")
+
+    def test_excerpt_from_real_legacy_article(self):
+        import os
+
+        from app.tools import FALLBACK_SUMMARY_LENGTH, read_short_summary
+
+        path = os.path.join(
+            "knowledge_base",
+            "how-a-non-traditional-background-led-to-cutting-edge-xr-tech.md",
+        )
+        with open(path) as f:
+            excerpt = read_short_summary(f.read())
+        self.assertTrue(excerpt.startswith("This report provides"))
+        self.assertLessEqual(len(excerpt), FALLBACK_SUMMARY_LENGTH + 2)
+        self.assertNotIn("**", excerpt)
+        self.assertNotIn("#", excerpt)
+        print("\nLegacy excerpt:", excerpt)
